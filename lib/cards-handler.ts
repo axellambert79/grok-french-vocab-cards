@@ -1,5 +1,5 @@
 import type { AppEnv } from "@/lib/config";
-import { readEnv, resolveApiKey } from "@/lib/config";
+import { readEnv } from "@/lib/config";
 import { FIXTURE_CARDS } from "@/lib/fixture";
 import { publicGrokMessage, streamVocabCards } from "@/lib/grok";
 import { isAbortError, jsonError, requestSignal } from "@/lib/http";
@@ -9,10 +9,8 @@ import { logInfo } from "@/lib/logger";
 import { getRateLimiter, type RateLimiter } from "@/lib/rate-limit";
 import { cardsRequestSchema } from "@/lib/schema";
 import { formatRetry } from "@/lib/format";
+import { modeUsesFixture, resolveRequestMode } from "@/lib/request-mode";
 import { formatSse, SSE_HEADERS } from "@/lib/sse";
-
-const MISSING_KEY =
-  "No xAI API key is configured. Set XAI_API_KEY on the server, or paste a key for this request.";
 
 export type HandlerDeps = {
   env?: AppEnv;
@@ -50,12 +48,11 @@ export async function handleCardsRequest(request: Request, deps: HandlerDeps = {
   const lengthError = validateTranscript(parsed.data.text, env.maxInputChars);
   if (lengthError) return jsonError(400, lengthError);
 
-  let apiKey = "";
-  if (!env.fixture) {
-    const resolved = resolveApiKey(parsed.data.apiKey, env.apiKey);
-    if (!resolved.ok) return jsonError(400, resolved.error);
-    if (!resolved.key) return jsonError(503, MISSING_KEY);
-    apiKey = resolved.key;
+  const modeResult = resolveRequestMode(parsed.data.apiKey, env);
+  if (!modeResult.ok) return jsonError(modeResult.status, modeResult.error);
+  const mode = modeResult.mode;
+  if (mode.kind === "unavailable") {
+    return jsonError(mode.status, mode.message);
   }
 
   const limit = limiter.take(clientIp(request));
@@ -68,7 +65,7 @@ export async function handleCardsRequest(request: Request, deps: HandlerDeps = {
     );
   }
 
-  logInfo("cards_request", { status: 200, fixture: env.fixture });
+  logInfo("cards_request", { status: 200, fixture: modeUsesFixture(mode) });
 
   const encoder = new TextEncoder();
   const stream = new ReadableStream({
@@ -79,8 +76,9 @@ export async function handleCardsRequest(request: Request, deps: HandlerDeps = {
       const timed = requestSignal(request.signal, 55_000);
       const signal = timed.signal;
       try {
-        send("status", { phase: "streaming", fixture: env.fixture, model: env.model });
-        if (env.fixture) {
+        const useFixture = mode.kind === "fixture";
+        send("status", { phase: "streaming", fixture: useFixture, model: env.model });
+        if (mode.kind === "fixture") {
           for (const card of FIXTURE_CARDS) {
             if (env.fixtureDelayMs > 0) await delay(env.fixtureDelayMs, signal);
             send("card", card);
@@ -91,7 +89,7 @@ export async function handleCardsRequest(request: Request, deps: HandlerDeps = {
         const result = await streamVocabCards({
           text: parsed.data.text.trim(),
           env,
-          apiKey,
+          apiKey: mode.apiKey,
           fetchImpl,
           signal,
           onCard: (card) => send("card", card),

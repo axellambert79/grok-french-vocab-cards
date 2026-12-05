@@ -1,6 +1,6 @@
 import { validateAudioFile } from "@/lib/audio";
 import type { AppEnv } from "@/lib/config";
-import { readEnv, resolveApiKey } from "@/lib/config";
+import { readEnv } from "@/lib/config";
 import { FIXTURE_TRANSCRIPT } from "@/lib/fixture";
 import { publicGrokMessage } from "@/lib/grok";
 import { jsonError, requestSignal } from "@/lib/http";
@@ -9,10 +9,8 @@ import { clientIp } from "@/lib/ip";
 import { logInfo } from "@/lib/logger";
 import { formatRetry } from "@/lib/format";
 import { getRateLimiter, type RateLimiter } from "@/lib/rate-limit";
+import { modeUsesFixture, resolveRequestMode } from "@/lib/request-mode";
 import { transcribeFrenchAudio } from "@/lib/transcribe";
-
-const MISSING_KEY =
-  "No xAI API key is configured. Set XAI_API_KEY on the server, or paste a key for this request.";
 
 export type HandlerDeps = {
   env?: AppEnv;
@@ -45,12 +43,11 @@ export async function handleTranscribeRequest(
 
   const rawKey = form.get("apiKey");
   const provided = typeof rawKey === "string" ? rawKey : undefined;
-  let apiKey = "";
-  if (!env.fixture) {
-    const resolved = resolveApiKey(provided, env.apiKey);
-    if (!resolved.ok) return jsonError(400, resolved.error);
-    if (!resolved.key) return jsonError(503, MISSING_KEY);
-    apiKey = resolved.key;
+  const modeResult = resolveRequestMode(provided, env);
+  if (!modeResult.ok) return jsonError(modeResult.status, modeResult.error);
+  const mode = modeResult.mode;
+  if (mode.kind === "unavailable") {
+    return jsonError(mode.status, mode.message);
   }
 
   const limit = limiter.take(clientIp(request));
@@ -63,9 +60,9 @@ export async function handleTranscribeRequest(
     );
   }
 
-  logInfo("transcribe_request", { status: 200, fixture: env.fixture });
+  logInfo("transcribe_request", { status: 200, fixture: modeUsesFixture(mode) });
 
-  if (env.fixture) {
+  if (mode.kind === "fixture") {
     const capped = capText(FIXTURE_TRANSCRIPT, env.maxInputChars);
     return Response.json(
       {
@@ -84,7 +81,7 @@ export async function handleTranscribeRequest(
       file: uploaded,
       filename: uploaded.name,
       env,
-      apiKey,
+      apiKey: mode.apiKey,
       fetchImpl,
       signal: timed.signal,
     });

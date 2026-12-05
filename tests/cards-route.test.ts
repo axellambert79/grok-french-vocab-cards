@@ -8,12 +8,12 @@ const SECRET_TEXT = "SECRET_TRANSCRIPT_PHRASE_unique";
 const SECRET_KEY = "sk-live-key-should-not-leak";
 
 describe("POST /api/cards", () => {
-  it("streams fixture cards and does not call xAI", async () => {
+  it("streams fixture cards in demo mode when no key is supplied", async () => {
     const fetchImpl = vi.fn();
-    const logs = silenceConsole([SECRET_TEXT, SECRET_KEY]);
+    const logs = silenceConsole([SECRET_TEXT]);
     const response = await handleCardsRequest(
-      jsonRequest({ text: `Un petit texte. ${SECRET_TEXT}`, apiKey: SECRET_KEY }),
-      { env: testEnv({ fixture: true }), limiter: limiter(), fetchImpl },
+      jsonRequest({ text: `Un petit texte. ${SECRET_TEXT}` }),
+      { env: testEnv({ fixture: true, apiKey: "" }), limiter: limiter(), fetchImpl },
     );
     expect(response.status).toBe(200);
     expect(response.headers.get("content-type")).toContain("text/event-stream");
@@ -26,6 +26,34 @@ describe("POST /api/cards", () => {
     logs.restore();
   });
 
+  it("calls live Grok in demo mode when a visitor supplies a key", async () => {
+    const fetchImpl = vi.fn(async () => sseFromCards(FIXTURE_CARDS));
+    const response = await handleCardsRequest(
+      jsonRequest({ text: "Un extrait de podcast assez long.", apiKey: SECRET_KEY }),
+      { env: testEnv({ fixture: true, apiKey: "" }), limiter: limiter(), fetchImpl },
+    );
+    expect(response.status).toBe(200);
+    const events = parseEvents(await response.text());
+    expect(events.filter((event) => event.event === "card")).toHaveLength(FIXTURE_CARDS.length);
+    expect(events.at(-1)).toMatchObject({
+      event: "done",
+      data: { fixture: false, count: FIXTURE_CARDS.length, model: "grok-4.7" },
+    });
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns 503 in demo mode for transcribe-less card requests without any key", async () => {
+    const fetchImpl = vi.fn();
+    const response = await handleCardsRequest(jsonRequest({ text: "Bonjour, ceci est un essai." }), {
+      env: testEnv({ fixture: false, apiKey: "" }),
+      limiter: limiter(),
+      fetchImpl,
+    });
+    expect(response.status).toBe(503);
+    expect((await response.json()).error).toMatch(/XAI_API_KEY/);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
   it("rejects text over the cap before calling xAI", async () => {
     const fetchImpl = vi.fn();
     const response = await handleCardsRequest(jsonRequest({ text: "é".repeat(21) }), {
@@ -36,18 +64,6 @@ describe("POST /api/cards", () => {
     expect(response.status).toBe(400);
     const body = await response.json();
     expect(body.error).toMatch(/21 characters/);
-    expect(fetchImpl).not.toHaveBeenCalled();
-  });
-
-  it("returns 503 when no key is configured", async () => {
-    const fetchImpl = vi.fn();
-    const response = await handleCardsRequest(jsonRequest({ text: "Bonjour, ceci est un essai." }), {
-      env: testEnv({ fixture: false, apiKey: "" }),
-      limiter: limiter(),
-      fetchImpl,
-    });
-    expect(response.status).toBe(503);
-    expect((await response.json()).error).toMatch(/XAI_API_KEY/);
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 

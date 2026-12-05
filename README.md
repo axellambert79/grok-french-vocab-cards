@@ -36,9 +36,18 @@ Speech to text is a documented xAI endpoint, so this app has an optional upload 
 
 The transcript is placed in the editor so you can trim it before extraction. The same character cap applies. Live microphone streaming (`wss://api.x.ai/v1/stt`) is documented and is not part of this version.
 
-### Fixture mode
+### Demo mode (`DEMO_FIXTURE`)
 
-Set `DEMO_FIXTURE=true` to return a canned transcript and canned cards. No API key is used and no request is sent to xAI. The page says so. That is how the screenshot above was taken.
+Set `DEMO_FIXTURE=true` for a public deployment without a server `XAI_API_KEY`. By default the app serves canned cards and a canned transcript. The UI shows **Demo data — add your own xAI key to run live**.
+
+Each request picks a path in this order:
+
+1. **Visitor key** pasted in the form → live Grok call with that key, even when demo mode is on.
+2. **Server `XAI_API_KEY`** and demo mode off → live call with the server key.
+3. **Demo mode on** and no key → canned data only.
+4. Otherwise → HTTP 503 with a short message.
+
+Visitor keys are sent only with that request. They are not stored or logged. Rate limits and input caps apply on every path. The README screenshot was taken in demo mode without a key.
 
 ## Architecture
 
@@ -58,9 +67,9 @@ flowchart TD
   browser --> sttRoute
   cardsRoute --> guards
   sttRoute --> guards
-  guards -->|DEMO_FIXTURE| fixture
-  guards -->|text| responses
-  guards -->|audio file| stt
+  guards -->|visitor or server key| responses
+  guards -->|demo, no key| fixture
+  guards -->|audio + key| stt
   stt -->|transcript JSON| browser
   responses --> parser
   fixture --> parser
@@ -82,7 +91,7 @@ npm install
 cp .env.example .env
 ```
 
-Either put a key in `XAI_API_KEY`, or set `DEMO_FIXTURE=true` to click through the UI with sample cards.
+For local development, set `XAI_API_KEY`, or set `DEMO_FIXTURE=true` and use the demo cards (paste your own key in the form to try a live call without a server key).
 
 ```bash
 npm run dev

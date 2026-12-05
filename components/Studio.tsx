@@ -133,8 +133,8 @@ export function Studio({ config }: { config: PublicConfig }) {
       updateText(payload.text);
       const bits = [
         payload.fixture
-          ? "Sample transcript inserted. No audio was sent to Grok."
-          : "Transcript inserted. The audio file was not stored.",
+          ? "Demo transcript inserted. Add your xAI key above to transcribe live."
+          : `Live transcript from ${config.sttModel}. The audio file was not stored.`,
       ];
       if (typeof payload.duration === "number") bits.push(`${payload.duration.toFixed(1)}s`);
       if (payload.truncated) bits.push("Cut to the character limit.");
@@ -148,22 +148,21 @@ export function Studio({ config }: { config: PublicConfig }) {
 
   const status =
     phase === "streaming"
-      ? "Extracting cards…"
+      ? apiKey.trim()
+        ? `Calling live Grok (${config.model})…`
+        : config.fixture
+          ? "Loading demo cards…"
+          : `Extracting cards with ${config.model}…`
       : phase === "done" && usedFixture
-        ? "Sample cards. Grok was not called."
+        ? "Demo data — no live Grok call."
         : phase === "done"
-          ? `Extracted with ${modelUsed}.`
+          ? `Live cards from ${modelUsed}.`
           : "";
+
+  const showDemoKeyBanner = config.fixture && !apiKey.trim();
 
   return (
     <div>
-      {config.fixture ? (
-        <p className="mb-5 rounded-2xl border border-line bg-card px-4 py-3 text-sm leading-relaxed text-ink">
-          Fixture mode is on. Cards and transcripts are sample data, so this screen can be shown
-          without an API key. Grok is not called.
-        </p>
-      ) : null}
-
       <form
         className="rounded-3xl border border-line bg-card p-5 shadow-[0_1px_0_rgba(30,26,22,0.04)] sm:p-6"
         onSubmit={(event) => {
@@ -208,10 +207,17 @@ export function Studio({ config }: { config: PublicConfig }) {
           </p>
         ) : null}
 
-        <details className="mt-4 rounded-2xl border border-line px-4 py-3">
-          <summary className="cursor-pointer text-sm font-semibold">Use your own xAI key for this request</summary>
-          <label htmlFor="api-key" className="mt-3 block text-sm text-muted">
-            Optional. Sent only with this request. Not stored or logged.
+        <div className="mt-4 rounded-2xl border border-line px-4 py-3">
+          {showDemoKeyBanner ? (
+            <p className="text-sm font-semibold text-ink">
+              Demo data — add your own xAI key to run live Grok calls on your text.
+            </p>
+          ) : (
+            <p className="text-sm font-semibold text-ink">Your xAI API key for this request</p>
+          )}
+          <label htmlFor="api-key" className="mt-2 block text-sm text-muted">
+            Sent only with this browser session&apos;s requests. Never stored or logged.
+            {config.fixture ? " Required for live extraction when demo mode is on." : " Optional if the server has a key."}
           </label>
           <input
             id="api-key"
@@ -222,11 +228,11 @@ export function Studio({ config }: { config: PublicConfig }) {
             onChange={(event) => setApiKey(event.target.value)}
             className="mt-2 w-full rounded-xl border border-line bg-paper/60 px-3 py-2 text-sm outline-none"
           />
-        </details>
+        </div>
 
         <div className="mt-5 flex flex-wrap items-center gap-3">
           <button type="submit" className="button-primary" disabled={streaming || Boolean(lengthError) || !text.trim()}>
-            {streaming ? "Extracting…" : config.fixture ? "Extract sample cards" : "Extract cards"}
+            {streaming ? "Extracting…" : config.fixture && !apiKey.trim() ? "Show demo cards" : "Extract cards"}
           </button>
           <button
             type="button"

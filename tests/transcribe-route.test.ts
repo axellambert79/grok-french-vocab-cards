@@ -17,16 +17,42 @@ function audioRequest(file: File, ip = "203.0.113.20", apiKey?: string) {
 }
 
 describe("POST /api/transcribe", () => {
-  it("returns the canned transcript in fixture mode without calling xAI", async () => {
+  it("returns the canned transcript in demo mode without calling xAI", async () => {
     const fetchImpl = vi.fn();
     const response = await handleTranscribeRequest(
       audioRequest(new File(["not-audio"], "note.mp3", { type: "audio/mpeg" })),
-      { env: testEnv({ fixture: true }), limiter: limiter(), fetchImpl },
+      { env: testEnv({ fixture: true, apiKey: "" }), limiter: limiter(), fetchImpl },
     );
     expect(response.status).toBe(200);
     const body = await response.json();
     expect(body.fixture).toBe(true);
     expect(body.text).toBe(SAMPLE_TEXT);
+    expect(fetchImpl).not.toHaveBeenCalled();
+  });
+
+  it("calls live STT in demo mode when a visitor supplies a key", async () => {
+    const fetchImpl = vi.fn(async () =>
+      new Response(JSON.stringify({ text: "Bonjour depuis Grok.", language: "fr" }), { status: 200 }),
+    );
+    const response = await handleTranscribeRequest(
+      audioRequest(new File(["abc"], "episode.mp3", { type: "audio/mpeg" }), "203.0.113.23", SECRET_KEY),
+      { env: testEnv({ fixture: true, apiKey: "" }), limiter: limiter(), fetchImpl },
+    );
+    const body = await response.json();
+    expect(response.status).toBe(200);
+    expect(body.fixture).toBe(false);
+    expect(body.text).toBe("Bonjour depuis Grok.");
+    expect(fetchImpl).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns 503 when fixture is off and no key exists", async () => {
+    const fetchImpl = vi.fn();
+    const response = await handleTranscribeRequest(
+      audioRequest(new File(["abc"], "episode.mp3", { type: "audio/mpeg" })),
+      { env: testEnv({ fixture: false, apiKey: "" }), limiter: limiter(), fetchImpl },
+    );
+    expect(response.status).toBe(503);
+    expect((await response.json()).error).toMatch(/XAI_API_KEY/);
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
