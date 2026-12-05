@@ -1,5 +1,7 @@
 # French Vocab Cards
 
+**Live demo:** https://grok-french-vocab-cards.vercel.app (demo mode: canned sample cards; add your own xAI key in the app for live Grok calls)
+
 Paste a French transcript. [Grok](https://docs.x.ai/developers/models) extracts B2–C2 words and expressions and returns study cards with Simplified Chinese meanings, a fresh example sentence, and a short usage note.
 
 It is a small public demo of the xAI API: structured output, streaming, and file transcription. Cards show up one at a time while the model is still writing. You can download them as Anki TSV or CSV, or copy a two-column French / Chinese table.
